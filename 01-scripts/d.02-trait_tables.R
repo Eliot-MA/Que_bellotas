@@ -630,6 +630,128 @@ cat("\n==== paper_table_traitmodel_effects ====\n")
 print(paper_table_traitmodel_effects)
 write.csv(paper_table_traitmodel_effects, file = "00-data/processed/paper_table_traitmodel_effects.csv", row.names = FALSE)
 
+# ===========================================================================
+# FIGURAS: medias marginales (+/- SE) por especie, orden y color por bioclima
+# ===========================================================================
+# paper_table_traitmodel_effects contiene los tests globales de los modelos,
+# no las medias. Las medias marginales y su error estandar con las que se
+# construyo esa tabla estan en `tabla_final` (y en
+# 00-data/processed/emm_traits_long.csv). Aqui se usan ambas:
+#   - tabla_final: estimate (media marginal) y SE -> punto y barra +/- 1 SE
+#   - paper_table_traitmodel_effects: test global de `species` -> nota del panel
+# Las especies se ordenan de Mediterraneo (abajo) a Templado (arriba) y se
+# colorean con la misma paleta Okabe-Ito que d.03.0 y d.04.
+
+if (!exists("bioclimate") || !exists("bioclimate_cols")) {
+  source("01-scripts/d.03.0-utils.R")
+}
+
+faltan_bioclima <- setdiff(unique(tabla_final$species), bioclimate$species)
+if (length(faltan_bioclima) > 0) {
+  stop("[d.02 figuras] Especies sin clasificacion bioclimatica: ",
+       paste(faltan_bioclima, collapse = ", "))
+}
+
+# Orden de especies: bioclima (Mediterraneo abajo, Templado arriba) y, dentro
+# de cada bioclima, orden alfabetico (el del tribble `bioclimate`).
+species_levels <- bioclimate |>
+  mutate(bioclimate = factor(bioclimate, levels = names(bioclimate_cols))) |>
+  arrange(bioclimate, species) |>
+  pull(species)
+
+# Test global del efecto `species` por variable respuesta
+species_tests <- paper_table_traitmodel_effects |>
+  filter(term == "species") |>
+  dplyr::select(variable_respuesta = response, test_species = test)
+
+plot_tab <- tabla_final |>
+  left_join(bioclimate, by = "species") |>
+  left_join(species_tests, by = "variable_respuesta") |>
+  mutate(
+    species = factor(species, levels = species_levels),
+    bioclimate = factor(bioclimate, levels = names(bioclimate_cols)),
+    nivel_covariable = factor(nivel_covariable,
+                              levels = c("mean", "Q25", "Q50", "Q75")),
+    xmin = estimate - SE,
+    xmax = estimate + SE
+  )
+
+make_trait_mean_plot <- function(dat, titulo, nota, xlab,
+                                 mostrar_percentiles = FALSE) {
+  dodge <- if (mostrar_percentiles) position_dodge(width = 0.45) else position_identity()
+
+  p <- ggplot(dat, aes(x = estimate, y = species, colour = bioclimate)) +
+    geom_errorbar(aes(xmin = xmin, xmax = xmax, group = nivel_covariable),
+                  width = 0.22, linewidth = 0.8, position = dodge) +
+    geom_point(aes(shape = nivel_covariable, group = nivel_covariable),
+               size = 3.1, position = dodge) +
+    scale_colour_manual(values = bioclimate_cols, name = "Bioclimate") +
+    labs(
+      x = xlab,
+      y = NULL,
+      title = titulo,
+      subtitle = nota,
+      caption = "Points: marginal mean; whiskers: +/- 1 SE."
+    ) +
+    theme_classic(base_size = 12) +
+    theme(
+      axis.text.y = element_text(face = "italic", size = 11),
+      panel.grid.major.x = element_line(colour = "grey90", linewidth = 0.3),
+      plot.title = element_text(face = "bold", size = 12),
+      plot.subtitle = element_text(colour = "grey30", size = 10),
+      plot.caption = element_text(colour = "grey40", size = 8.5, hjust = 0),
+      legend.position = "right",
+      legend.title = element_text(size = 10),
+      legend.text = element_text(size = 9.5)
+    )
+
+  if (mostrar_percentiles) {
+    p <- p + scale_shape_manual(
+      values = c("mean" = 16, "Q25" = 1, "Q50" = 16, "Q75" = 2),
+      breaks = c("Q25", "Q50", "Q75"),
+      name = "Dry weight percentile"
+    )
+  } else {
+    p <- p + guides(shape = "none")
+  }
+
+  p
+}
+
+trait_plot_files <- c(
+  "Dry weight"             = "trait_means_dry_weight.png",
+  "Specific pericarp mass" = "trait_means_specific_pericarp_mass.png",
+  "Scar area"              = "trait_means_scar_area.png",
+  "Pericarp dry weitgh"    = "trait_means_pericarp_dry_weight.png",
+  "Pericarp rupture"       = "trait_means_pericarp_rupture.png"
+)
+
+for (resp in names(trait_plot_files)) {
+  d <- dplyr::filter(plot_tab, variable_respuesta == resp)
+
+  if (nrow(d) == 0) {
+    warning("[d.02 figuras] No hay medias para ", resp, "; se omite la figura.")
+    next
+  }
+
+  test_resp <- unique(stats::na.omit(d$test_species))
+  nota <- if (length(test_resp) > 0) paste0("Species effect: ", test_resp[1]) else NULL
+
+  p <- make_trait_mean_plot(
+    dat = d,
+    titulo = resp,
+    nota = nota,
+    xlab = paste0("Marginal mean (", d$unidades[1], ")"),
+    mostrar_percentiles = resp == "Pericarp dry weitgh"
+  )
+
+  ggsave(
+    filename = file.path("07-img", trait_plot_files[[resp]]),
+    plot = p, width = 160, height = 110, units = "mm", dpi = 600
+  )
+  cat("Figura guardada en 07-img/", trait_plot_files[[resp]], "\n", sep = "")
+}
+
 if (GEN_DASH == "Y") {
   cat("\n>> Dashboards generados correctamente en 06-html/\n")
 } else {
