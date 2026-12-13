@@ -94,12 +94,32 @@ meds <- sapply(dims, function(d) unname(median(df[[d]], na.rm = TRUE)))
 # el coeficiente crudo esta en "% por unidad de Dim.x", y las unidades de los tres
 # ejes no son intercambiables si sus dispersiones difieren.
 #
-# Las coordenadas del FAMD NO estan estandarizadas: su desviacion estandar es la
-# raiz de su autovalor (1.674, 1.297 y 1.089 para Dim.1, Dim.2 y Dim.3), no 1. Es
-# un error de interpretacion leer "1 unidad de Dim.x" como "1 desviacion estandar de
-# Dim.x": el factor es 1.67 para el eje mas pesado y 1.09 para el mas ligero, de modo
-# que la lectura por unidad subestima el efecto del tamaño respecto a los demas y
-# exagera el de la cicatriz.
+# Las coordenadas del FAMD NO estan estandarizadas: su desviacion estandar muestral
+# es sqrt(autovalor * n/(n-1)) (1.674, 1.297 y 1.089 para Dim.1, Dim.2 y Dim.3),
+# no 1. Es un error de interpretacion leer "1 unidad de Dim.x" como "1 desviacion
+# estandar de Dim.x": el factor es 1.67 para el eje mas pesado y 1.09 para el mas
+# ligero, de modo que la lectura por unidad subestima el efecto del tamaño respecto
+# a los demas y exagera el de la cicatriz.
+#
+# EQUIVALENCIA CON scale(): multiplicar el coeficiente (y sus limites) por sd_ejes
+# es EXACTAMENTE lo mismo que haber estandarizado el eje antes de ajustar. Como el
+# modelo es lineal en Dim.x, si x_std = (x - media)/sd entonces
+# b * x = (b * sd) * x_std + constante: el coeficiente de time_s:Dim.x pasa a ser
+# b * sd, con su SE e IC escalados igual, y el p-valor no cambia. Lo unico que
+# cambiaria con scale() es el intercepto y el efecto principal de time_s (por el
+# centrado), que aqui no se interpretan.
+#
+# Comprobado reajustando m.ref.pre y m.ref.post con los ejes estandarizados: los
+# coeficientes reproducen estimacion_sd (y su SE e IC) con diferencias < 0.01%,
+# atribuibles al optimizador de glmmTMB, no al calculo.
+#
+# MATIZ: scale() aplicado DENTRO de la formula usa la sd de cada fase por separado,
+# no la sd global del conjunto. Aqui se usa la sd del df completo (ambas fases),
+# que es la que deja los efectos de PRE y POST en la misma escala. La sd por
+# bellota (una fila por individuo, la que corresponde a "1 sd del rasgo") es
+# 1.6745 / 1.2973 / 1.0892; la del df largo sale 1.6726 / 1.2958 / 1.0879 porque
+# la diferencia de media entre fases entra en la dispersion. La diferencia es
+# < 0.2% y no altera ninguna lectura.
 sd_ejes <- sapply(dims, function(d) sd(df[[d]]))
 
 cat("Valores de referencia por eje (p10 / mediana / p90 / sd):\n")
